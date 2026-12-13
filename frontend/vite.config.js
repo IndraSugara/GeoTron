@@ -12,10 +12,18 @@ function geotronPrecacheManifest() {
     name: 'geotron-precache-manifest',
     apply: 'build',
     generateBundle(_, bundle) {
-      const assets = new Set(['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'])
+      // Sertakan /cesium/Cesium.js & widgets.css yang disuntikkan vite-plugin-cesium
+      // ke index.html agar aplikasi tidak crash (blank screen) saat reload offline.
+      const assets = new Set([
+        '/',
+        '/index.html',
+        '/favicon.svg',
+        '/manifest.webmanifest',
+        '/cesium/Cesium.js',
+        '/cesium/Widgets/widgets.css',
+      ])
       for (const fileName of Object.keys(bundle)) {
         if (fileName.endsWith('.map')) continue
-        // Hindari precache ratusan file internal Cesium yang besar; fokus ke App Shell & bundle JS/CSS utama.
         if (fileName.startsWith('cesium/')) continue
         assets.add(`/${fileName.replace(/^\/+/, '')}`)
       }

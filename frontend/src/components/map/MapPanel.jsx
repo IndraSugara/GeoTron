@@ -7,6 +7,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import CesiumMap from './CesiumMap.jsx'
+import GlobeMap from './GlobeMap.jsx'
+import useOnlineStatus from '../../hooks/useOnlineStatus.js'
 
 export default function MapPanel({
   events = [],
@@ -21,6 +23,7 @@ export default function MapPanel({
 }) {
   const panelRef = useRef(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const online = useOnlineStatus()
 
   const enterFullscreen = useCallback(async () => {
     setIsFullscreen(true)
@@ -104,13 +107,28 @@ export default function MapPanel({
       role="region"
       aria-label="Peta 3D GeoTron"
     >
-      <CesiumMap
-        events={events}
-        selectedEventId={selectedEventId}
-        onSelectEvent={onSelectEvent}
-        focusEvent={focusEvent}
-        comparisonLine={comparisonLine}
-      />
+      {online ? (
+        <CesiumMap
+          events={events}
+          selectedEventId={selectedEventId}
+          onSelectEvent={onSelectEvent}
+          focusEvent={focusEvent}
+          comparisonLine={comparisonLine}
+        />
+      ) : (
+        <>
+          <GlobeMap
+            events={events}
+            selectedEventId={selectedEventId}
+            onSelectEvent={onSelectEvent}
+            focusEvent={focusEvent}
+            mode="3d"
+          />
+          <div className="pointer-events-none absolute bottom-3 left-3 z-30 rounded-xl border border-amber-400/30 bg-[#070f1b]/85 px-2.5 py-1 text-[10.5px] font-medium text-amber-200 backdrop-blur-xl">
+            Mode Peta 3D Offline · Menampilkan marker dari IndexedDB
+          </div>
+        </>
+      )}
 
       <button
         type="button"

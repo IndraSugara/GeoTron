@@ -10,7 +10,7 @@
  * - Saat offline : menyajikan aset & fallback navigasi SPA (/index.html) dari cache.
  */
 
-const SHELL_CACHE = 'geotron-shell-v2'
+const SHELL_CACHE = 'geotron-shell-v3'
 const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest']
 
 async function precacheProductionManifest(cache) {
