@@ -13,7 +13,7 @@
  * tombol aksi menampilkan alasan mengapa belum bisa dijalankan — bukan
  * pura-pura berhasil ataupun disembunyikan.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '../components/layout/Page.jsx'
 import { Card, CardHeader } from '../components/ui/Card.jsx'
@@ -29,8 +29,13 @@ import {
   removeSavedArea,
   getLastSyncTime,
   syncSavedAreas,
+  syncSingleArea,
+  getAllOfflineEvents,
+  clearAllOfflineData,
   getOfflineStatus,
   subscribeOfflineChanges,
+  getSyncHistory,
+  evaluateFreshness,
 } from '../services/offline.js'
 import { formatDateTime } from '../utils/format.js'
 
@@ -113,10 +118,32 @@ function areaKey(area, index) {
   )
 }
 
-function SavedAreaCard({ area, onRemove, removing }) {
+function freshnessTone(level) {
+  if (level === 'fresh') return 'success'
+  if (level === 'aging') return 'info'
+  if (level === 'stale') return 'warning'
+  return 'neutral'
+}
+
+function triggerLabel(trigger) {
+  if (trigger === 'download') return 'Unduh Area'
+  if (trigger === 'auto-online') return 'Otomatis (Online)'
+  if (trigger === 'manual') return 'Manual'
+  return trigger ?? 'Sinkronisasi'
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(Number(bytes)) || Number(bytes) <= 0) return '0 KB'
+  const val = Number(bytes)
+  if (val < 1024 * 1024) return `${Math.max(1, Math.round(val / 1024))} KB`
+  return `${(val / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function SavedAreaCard({ area, onRemove, onSync, removing, syncingArea, online }) {
   const [expanded, setExpanded] = useState(false)
   const name = areaField(area, ['label', 'name', 'title']) ?? 'Area tanpa nama'
-  const savedAt = areaField(area, ['downloadedAt', 'savedAt', 'created_at'])
+  const savedAt = areaField(area, ['updatedAt', 'downloadedAt', 'savedAt', 'created_at'])
+  const freshness = evaluateFreshness(savedAt)
   const size = areaField(area, ['sizeBytes', 'size'])
   const south = areaField(area, ['south', 'minLat'])
   const north = areaField(area, ['north', 'maxLat'])
@@ -137,6 +164,7 @@ function SavedAreaCard({ area, onRemove, removing }) {
               {String(name)}
             </p>
             <Badge tone="info">{eventCount} kejadian</Badge>
+            <Badge tone={freshnessTone(freshness.level)}>{freshness.label}</Badge>
             {centerProv ? <Badge tone="neutral">{String(centerProv)}</Badge> : null}
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -161,8 +189,16 @@ function SavedAreaCard({ area, onRemove, removing }) {
           ) : null}
           <Button
             size="sm"
+            variant="ghost"
+            disabled={!areaId || !online || syncingArea || removing}
+            onClick={() => onSync(areaId)}
+          >
+            {syncingArea ? 'Sync...' : 'Sinkronkan'}
+          </Button>
+          <Button
+            size="sm"
             variant="danger"
-            disabled={!areaId || removing}
+            disabled={!areaId || removing || syncingArea}
             onClick={() => onRemove(areaId)}
           >
             {removing ? 'Menghapus...' : 'Hapus'}
@@ -197,7 +233,11 @@ export default function OfflineAreaPage() {
   const [areasError, setAreasError] = useState(null)
   const [lastSync, setLastSync] = useState(null)
   const [offlineStatus, setOfflineStatus] = useState(null)
+  const [offlineEvents, setOfflineEvents] = useState([])
+  const [eventSearch, setEventSearch] = useState('')
+  const [syncHistory, setSyncHistory] = useState([])
   const [syncing, setSyncing] = useState(false)
+  const [syncingAreaId, setSyncingAreaId] = useState(null)
   const [syncMessage, setSyncMessage] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formProblems, setFormProblems] = useState([])
@@ -212,13 +252,18 @@ export default function OfflineAreaPage() {
   const refresh = useCallback(async () => {
     await Promise.resolve()
     const ready = isOfflineModuleAvailable()
-    const next = { areas: [], error: null, sync: null, status: null }
+    const next = { areas: [], events: [], error: null, sync: null, status: null, history: [] }
 
     if (ready) {
       try {
         next.areas = await listSavedAreas()
       } catch (err) {
         next.error = err.message
+      }
+      try {
+        next.events = await getAllOfflineEvents()
+      } catch {
+        next.events = []
       }
       try {
         next.sync = await getLastSyncTime()
@@ -230,13 +275,20 @@ export default function OfflineAreaPage() {
       } catch {
         next.status = null
       }
+      try {
+        next.history = await getSyncHistory()
+      } catch {
+        next.history = []
+      }
     }
 
     setModuleReady(ready)
     setAreas(next.areas)
+    setOfflineEvents(next.events)
     setAreasError(next.error)
     setLastSync(next.sync)
     setOfflineStatus(next.status)
+    setSyncHistory(next.history)
   }, [])
 
   // Muat data saat halaman dibuka dan langgani perubahan status/sinkronisasi.
@@ -337,6 +389,50 @@ export default function OfflineAreaPage() {
     }
   }
 
+  const handleSyncSingle = async (areaId) => {
+    setSyncingAreaId(String(areaId))
+    setSyncMessage(null)
+    try {
+      const result = await syncSingleArea(areaId, { trigger: 'manual' })
+      setSyncMessage(
+        `Area "${result.area.label}" berhasil disinkronkan (${result.totalEvents} kejadian).`,
+      )
+      await refresh()
+    } catch (err) {
+      setSyncMessage(err.message)
+    } finally {
+      setSyncingAreaId(null)
+    }
+  }
+
+  const handleClearAll = async () => {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('Hapus seluruh area tersimpan, cache kejadian IndexedDB, dan riwayat sinkronisasi?')
+    ) {
+      return
+    }
+    try {
+      await clearAllOfflineData()
+      setSyncMessage('Seluruh data offline pada perangkat telah dibersihkan.')
+      await refresh()
+    } catch (err) {
+      setSyncMessage(err.message)
+    }
+  }
+
+  const filteredOfflineEvents = useMemo(() => {
+    const q = eventSearch.trim().toLowerCase()
+    if (!q) return offlineEvents
+    return offlineEvents.filter((ev) =>
+      [ev.title, ev.location, ev.event_type, ev.official_status, ev.description]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
+    )
+  }, [offlineEvents, eventSearch])
+
   const updateField = (key) => (e) =>
     setForm((prev) => ({ ...prev, [key]: e.target.value }))
 
@@ -368,6 +464,17 @@ export default function OfflineAreaPage() {
         </Button>
       }
     >
+      {offlineStatus?.online === false ? (
+        <div
+          role="status"
+          className="mb-4 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+        >
+          <strong>Mode Offline aktif</strong> — {offlineStatus.areaCount} area &amp;{' '}
+          {offlineStatus.eventCount} kejadian tersimpan di IndexedDB dapat diakses tanpa koneksi.
+          Unduh area baru dan sinkronisasi membutuhkan koneksi internet.
+        </div>
+      ) : null}
+
       {/* Ringkasan status offline & Service Worker */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="panel flex items-center justify-between px-3.5 py-2.5 text-xs">
@@ -376,8 +483,10 @@ export default function OfflineAreaPage() {
             {offlineStatus?.online === false ? 'Offline' : 'Online'}
           </Badge>
         </div>
-        <div className="panel flex items-center justify-between px-3.5 py-2.5 text-xs">
-          <span className="text-slate-400">App Shell</span>
+        <div className="panel flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+          <span className="text-slate-400">
+            App Shell{offlineStatus?.swCachedCount ? ` (${offlineStatus.swCachedCount} aset)` : ''}
+          </span>
           <Badge tone={swBadgeTone}>{swLabel}</Badge>
         </div>
         <div className="panel flex items-center justify-between px-3.5 py-2.5 text-xs">
@@ -389,9 +498,7 @@ export default function OfflineAreaPage() {
         <div className="panel flex items-center justify-between px-3.5 py-2.5 text-xs">
           <span className="text-slate-400">Ukuran Cache</span>
           <span className="font-mono font-semibold text-accent">
-            {offlineStatus?.totalSizeBytes
-              ? `${Math.max(1, Math.round(offlineStatus.totalSizeBytes / 1024))} KB`
-              : '0 KB'}
+            {formatBytes(offlineStatus?.totalSizeBytes)}
           </span>
         </div>
       </div>
@@ -462,8 +569,15 @@ export default function OfflineAreaPage() {
               </ul>
             ) : null}
 
-            <Button onClick={handleDownload} disabled={downloadState.phase === 'running'}>
-              {downloadState.phase === 'running' ? 'Mengunduh...' : 'Download Area'}
+            <Button
+              onClick={handleDownload}
+              disabled={downloadState.phase === 'running' || offlineStatus?.online === false}
+            >
+              {downloadState.phase === 'running'
+                ? 'Mengunduh...'
+                : offlineStatus?.online === false
+                  ? 'Membutuhkan Koneksi untuk Unduh'
+                  : 'Download Area'}
             </Button>
 
             {downloadState.phase === 'running' ? (
@@ -521,21 +635,147 @@ export default function OfflineAreaPage() {
                 <SavedAreaCard
                   key={areaKey(area, index)}
                   area={area}
+                  online={offlineStatus?.online !== false}
                   onRemove={handleRemove}
+                  onSync={handleSyncSingle}
                   removing={removingId !== null && String(areaField(area, ['id', 'areaId', 'uuid'])) === removingId}
+                  syncingArea={syncingAreaId !== null && String(areaField(area, ['id', 'areaId', 'uuid'])) === syncingAreaId}
                 />
               ))}
             </ul>
           )}
 
-          <p className="mt-3 border-t border-white/[0.06] pt-3 text-[10.5px] text-slate-500">
-            Sinkronisasi terakhir:{' '}
-            <span className="text-slate-300">
-              {lastSync ? formatDateTime(lastSync) : 'belum tersedia'}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-[10.5px] text-slate-500">
+            <span>
+              Sinkronisasi terakhir:{' '}
+              <span className="text-slate-300">
+                {lastSync ? formatDateTime(lastSync) : 'belum tersedia'}
+              </span>
             </span>
-          </p>
+            {offlineStatus?.freshness ? (
+              <Badge tone={freshnessTone(offlineStatus.freshness.level)}>
+                {offlineStatus.freshness.label}
+              </Badge>
+            ) : null}
+          </div>
         </Card>
       </div>
+
+      {/* Kejadian tersimpan offline di IndexedDB */}
+      <Card className="mt-4 p-4">
+        <CardHeader
+          title={`Kejadian Tersimpan Offline (${filteredOfflineEvents.length})`}
+          description="Data kejadian yang tersimpan di IndexedDB (dari unduh area maupun yang pernah dibuka online) dapat diakses langsung tanpa internet."
+          actions={
+            <Link
+              to="/events"
+              className="text-xs font-medium text-accent hover:underline"
+            >
+              Buka Daftar Kejadian →
+            </Link>
+          }
+        />
+
+        {offlineEvents.length > 0 ? (
+          <>
+            <div className="mb-3 max-w-sm">
+              <Input
+                id="offline-events-search"
+                placeholder="Cari kejadian tersimpan (lokasi, judul, jenis)..."
+                value={eventSearch}
+                onChange={(e) => setEventSearch(e.target.value)}
+              />
+            </div>
+
+            {filteredOfflineEvents.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Tidak ada kejadian offline yang cocok dengan kata kunci &quot;{eventSearch}&quot;.
+              </p>
+            ) : (
+              <ul className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.06] bg-white/[0.02]">
+                {filteredOfflineEvents.slice(0, 30).map((ev) => (
+                  <li
+                    key={String(ev.id)}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to={`/events/${encodeURIComponent(ev.id)}`}
+                        className="block truncate font-medium text-slate-100 hover:text-accent hover:underline"
+                      >
+                        {ev.title ?? ev.id}
+                      </Link>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {ev.event_type ?? '-'}
+                        {ev.location ? ` · ${ev.location}` : ''}
+                        {ev.event_time ? ` · ${formatDateTime(ev.event_time)}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Badge tone="success">Tersedia Offline</Badge>
+                      <Link
+                        to={`/events/${encodeURIComponent(ev.id)}`}
+                        className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-accent/50 hover:text-accent"
+                      >
+                        Detail
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Belum ada kejadian tersimpan di IndexedDB. Unduh salah satu area di atas atau buka halaman Daftar Kejadian saat online untuk menyimpannya.
+          </p>
+        )}
+      </Card>
+
+      {/* Riwayat sinkronisasi & unduhan */}
+      <Card className="mt-4 p-4">
+        <CardHeader
+          title="Riwayat Sinkronisasi"
+          description="Catatan unduhan area, sinkronisasi manual, dan sinkronisasi otomatis saat koneksi kembali."
+          actions={
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={areas.length === 0 && offlineEvents.length === 0 && syncHistory.length === 0}
+              onClick={() => void handleClearAll()}
+            >
+              Reset Data Offline
+            </Button>
+          }
+        />
+        {syncHistory.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            Belum ada aktivitas unduhan atau sinkronisasi yang tercatat.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {syncHistory.slice(0, 8).map((entry, idx) => (
+              <li
+                key={`${entry.at ?? 'log'}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <Badge tone={entry.status === 'success' ? 'success' : 'danger'}>
+                    {entry.status === 'success' ? 'Berhasil' : 'Gagal'}
+                  </Badge>
+                  <span className="font-mono text-[10.5px] text-slate-400">
+                    {triggerLabel(entry.trigger)}
+                  </span>
+                  <span className="truncate text-slate-200">{entry.message}</span>
+                </div>
+                <span className="shrink-0 text-[11px] text-slate-500">
+                  {entry.at ? formatDateTime(entry.at) : '-'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </Page>
   )
 }
