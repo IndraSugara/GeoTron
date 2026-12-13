@@ -12,6 +12,7 @@ import {
   Viewer,
   Ion,
   Cartesian3,
+  Rectangle,
   Terrain,
   Color,
   ScreenSpaceEventHandler,
@@ -40,12 +41,14 @@ export default function CesiumMap({
   onSelectEvent,
   focusEvent = null,
   comparisonLine = null,
+  highlightArea = null,
   onRenderError,
 }) {
   const containerRef  = useRef(null)
   const viewerRef     = useRef(null)
   const handlerRef    = useRef(null)
   const lineEntityRef = useRef([])
+  const areaEntityRef = useRef(null)
   const prevFocusKey  = useRef(null)
   const onSelectRef   = useRef(onSelectEvent)
   const onErrorRef    = useRef(onRenderError)
@@ -247,6 +250,42 @@ export default function CesiumMap({
     })
     lineEntityRef.current = [line, pointA, pointB]
   }, [comparisonLine, events, selectedEventId])
+
+  /* ---- Kotak batas area offline (highlightArea) ---- */
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || viewer.isDestroyed()) return
+
+    if (areaEntityRef.current) {
+      viewer.entities.remove(areaEntityRef.current)
+      areaEntityRef.current = null
+    }
+
+    if (
+      !highlightArea ||
+      ![highlightArea.west, highlightArea.south, highlightArea.east, highlightArea.north].every(
+        (v) => Number.isFinite(Number(v)),
+      )
+    ) {
+      return
+    }
+
+    areaEntityRef.current = viewer.entities.add({
+      name: highlightArea.label ?? 'Area Offline',
+      rectangle: {
+        coordinates: Rectangle.fromDegrees(
+          Number(highlightArea.west),
+          Number(highlightArea.south),
+          Number(highlightArea.east),
+          Number(highlightArea.north),
+        ),
+        material: Color.fromCssColorString('#22d3ee').withAlpha(0.14),
+        outline: true,
+        outlineColor: Color.fromCssColorString('#22d3ee').withAlpha(0.9),
+        outlineWidth: 2,
+      },
+    })
+  }, [highlightArea, events, selectedEventId])
 
   /* ---- FlyTo saat focusEvent berubah ---- */
   useEffect(() => {

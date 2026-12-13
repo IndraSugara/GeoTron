@@ -5,17 +5,19 @@
  * kartu "Informasi Lokasi" di kanan. Pilihan marker disinkronkan ke query
  * param ?event= agar status peta dapat dibagikan lewat URL.
  */
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Page from '../components/layout/Page.jsx'
 import MapPanel from '../components/map/MapPanel.jsx'
 import LocationPanel from '../components/dashboard/LocationPanel.jsx'
+import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import Spinner from '../components/ui/Spinner.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import ErrorState from '../components/ui/ErrorState.jsx'
 import useEvents from '../hooks/useEvents.js'
 import { hasCoordinates } from '../services/events.js'
+import { listSavedAreas } from '../services/offline.js'
 import { formatDateTime } from '../utils/format.js'
 
 const DOMAIN_DOT = {
@@ -27,11 +29,70 @@ const DOMAIN_DOT = {
 export default function MapExplorerPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { events, isLoading, isError, error, refetch, dataUpdatedAt } = useEvents()
+  const [activeArea, setActiveArea] = useState(null)
 
   const selectedId = searchParams.get('event')
-  const mappableEvents = useMemo(() => events.filter(hasCoordinates), [events])
+  const areaId = searchParams.get('area')
+
+  useEffect(() => {
+    let alive = true
+    if (!areaId) {
+      Promise.resolve().then(() => {
+        if (alive) setActiveArea(null)
+      })
+      return () => {
+        alive = false
+      }
+    }
+    listSavedAreas()
+      .then((areas) => {
+        if (!alive) return
+        const found = areas.find((a) => String(a.id) === String(areaId)) ?? null
+        setActiveArea(found)
+      })
+      .catch(() => {
+        if (alive) setActiveArea(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [areaId])
+
+  const mappableEvents = useMemo(() => {
+    const valid = events.filter(hasCoordinates)
+    if (!activeArea) return valid
+    return valid.filter(
+      (ev) =>
+        ev.latitude >= activeArea.south &&
+        ev.latitude <= activeArea.north &&
+        ev.longitude >= activeArea.west &&
+        ev.longitude <= activeArea.east,
+    )
+  }, [events, activeArea])
+
   const selectedEvent =
     (selectedId && mappableEvents.find((event) => String(event.id) === selectedId)) || null
+
+  const areaFocusPoint = useMemo(() => {
+    if (!activeArea || selectedEvent) return null
+    return {
+      id: `area-${activeArea.id}`,
+      latitude: (Number(activeArea.south) + Number(activeArea.north)) / 2,
+      longitude: (Number(activeArea.west) + Number(activeArea.east)) / 2,
+      altitude: 420_000,
+    }
+  }, [activeArea, selectedEvent])
+
+  const clearAreaFilter = () => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('area')
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   const handleSelectEvent = (event) => {
     if (!event) return
@@ -86,11 +147,27 @@ export default function MapExplorerPage() {
         />
       ) : (
         <div className="flex flex-col gap-4">
+          {activeArea ? (
+            <div className="panel flex flex-wrap items-center justify-between gap-2 border-accent/30 bg-accent/[0.06] px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="info">Area Offline Aktif</Badge>
+                <span className="font-semibold text-slate-100">{activeArea.label}</span>
+                <span className="text-slate-400">
+                  ({mappableEvents.length} kejadian di dalam bounding box)
+                </span>
+              </div>
+              <Button size="sm" variant="secondary" onClick={clearAreaFilter}>
+                Tampilkan Semua Wilayah
+              </Button>
+            </div>
+          ) : null}
+
           <MapPanel
             events={mappableEvents}
             selectedEventId={selectedId}
             onSelectEvent={handleSelectEvent}
-            focusEvent={selectedEvent}
+            focusEvent={selectedEvent ?? areaFocusPoint}
+            highlightArea={activeArea}
             height="min(calc(100vh - 230px), 760px)"
             fullscreenButtonClassName="top-3 right-3 lg:right-[314px]"
           >
