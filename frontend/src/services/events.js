@@ -48,6 +48,12 @@ function matchesOfflineFilters(rawItem, filters = {}) {
   return true
 }
 
+function isOfflineFallbackError(err) {
+  if (!(err instanceof ApiError)) return false
+  if (err.status === 0 || err.status === 503) return true
+  return typeof navigator !== 'undefined' && !navigator.onLine
+}
+
 export async function fetchEvents(filters = {}, { signal } = {}) {
   try {
     const response = await getJson('/events', { params: filters, signal })
@@ -57,7 +63,7 @@ export async function fetchEvents(filters = {}, { signal } = {}) {
     }
     return response
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
+    if (isOfflineFallbackError(err) && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
       const offlineItems = await window.geotronOffline.getAllOfflineEvents()
       if (offlineItems.length > 0) {
         const filtered = offlineItems.filter((item) => matchesOfflineFilters(item, filters))
@@ -87,7 +93,7 @@ export async function fetchEventDetail(eventId, { signal } = {}) {
     }
     return response
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineEventById) {
+    if (isOfflineFallbackError(err) && typeof window !== 'undefined' && window.geotronOffline?.getOfflineEventById) {
       const hit = await window.geotronOffline.getOfflineEventById(eventId)
       if (hit) {
         return {

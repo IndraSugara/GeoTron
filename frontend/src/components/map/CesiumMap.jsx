@@ -40,6 +40,7 @@ export default function CesiumMap({
   onSelectEvent,
   focusEvent = null,
   comparisonLine = null,
+  onRenderError,
 }) {
   const containerRef  = useRef(null)
   const viewerRef     = useRef(null)
@@ -47,9 +48,11 @@ export default function CesiumMap({
   const lineEntityRef = useRef([])
   const prevFocusKey  = useRef(null)
   const onSelectRef   = useRef(onSelectEvent)
+  const onErrorRef    = useRef(onRenderError)
 
   // Simpan callback terbaru tanpa memicu re-create viewer
   useEffect(() => { onSelectRef.current = onSelectEvent }, [onSelectEvent])
+  useEffect(() => { onErrorRef.current = onRenderError }, [onRenderError])
 
   /* ---- Inisialisasi Viewer — hanya sekali ---- */
   useEffect(() => {
@@ -62,6 +65,7 @@ export default function CesiumMap({
     try {
       viewer = new Viewer(containerRef.current, {
         terrain:              Terrain.fromWorldTerrain(),
+        showRenderLoopErrors: false,
         animation:            false,
         timeline:             false,
         geocoder:             false,
@@ -78,8 +82,13 @@ export default function CesiumMap({
       })
     } catch (err) {
       console.error('[CesiumMap] Gagal inisialisasi Viewer:', err)
+      onErrorRef.current?.()
       return
     }
+
+    const removeRenderErrorListener = viewer.scene.renderError.addEventListener(() => {
+      onErrorRef.current?.()
+    })
 
     viewer.scene.globe.depthTestAgainstTerrain = true
     viewer.scene.verticalExaggeration = 2.0
@@ -101,6 +110,7 @@ export default function CesiumMap({
     observer.observe(containerRef.current)
 
     return () => {
+      removeRenderErrorListener?.()
       observer.disconnect()
       handlerRef.current?.destroy()
       handlerRef.current = null

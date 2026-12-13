@@ -23,6 +23,12 @@
 
 import { ApiError, getJson } from './apiClient.js'
 
+function isOfflineFallbackError(err) {
+  if (!(err instanceof ApiError)) return false
+  if (err.status === 0 || err.status === 503) return true
+  return typeof navigator !== 'undefined' && !navigator.onLine
+}
+
 export async function fetchLocationContext(latitude, longitude, { signal } = {}) {
   try {
     const res = await getJson('/spatial/my-location', {
@@ -34,7 +40,7 @@ export async function fetchLocationContext(latitude, longitude, { signal } = {})
     }
     return res
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialContext) {
+    if (isOfflineFallbackError(err) && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialContext) {
       const cached = await window.geotronOffline.getOfflineSpatialContext(latitude, longitude)
       if (cached) return cached
     }
@@ -68,7 +74,7 @@ export async function fetchSpatialReport(eventId, { signal } = {}) {
     }
     return res
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialReport) {
+    if (isOfflineFallbackError(err) && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialReport) {
       const cached = await window.geotronOffline.getOfflineSpatialReport(eventId)
       if (cached) return cached
     }
