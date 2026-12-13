@@ -24,21 +24,51 @@
 
 import { ApiError, getJson } from './apiClient.js'
 
+function matchesOfflineFilters(rawItem, filters = {}) {
+  const event = normalizeEvent(rawItem)
+  if (!event) return false
+  if (filters.event_type && event.domain !== filters.event_type) return false
+  if (filters.search) {
+    const q = String(filters.search).trim().toLowerCase()
+    const hay = [
+      event.title,
+      event.description,
+      event.lokasi,
+      event.volcanoName,
+      event.domainLabel,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    if (!hay.includes(q)) return false
+  }
+  const day = typeof event.occurredAt === 'string' ? event.occurredAt.slice(0, 10) : null
+  if (filters.start_date && (!day || day < filters.start_date)) return false
+  if (filters.end_date && (!day || day > filters.end_date)) return false
+  return true
+}
+
 export async function fetchEvents(filters = {}, { signal } = {}) {
   try {
-    return await getJson('/events', { params: filters, signal })
+    const response = await getJson('/events', { params: filters, signal })
+    const items = extractEventList(response)
+    if (items.length > 0 && typeof window !== 'undefined' && window.geotronOffline?.cacheOfflineEvents) {
+      window.geotronOffline.cacheOfflineEvents(items).catch(() => {})
+    }
+    return response
   } catch (err) {
     if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
       const offlineItems = await window.geotronOffline.getAllOfflineEvents()
       if (offlineItems.length > 0) {
+        const filtered = offlineItems.filter((item) => matchesOfflineFilters(item, filters))
         const lastSync = await window.geotronOffline.getLastSyncTime?.().catch(() => null)
         return {
-          data: offlineItems,
+          data: filtered,
           meta: {
             source: 'MAGMA (Penyimpanan Offline)',
             fetched_at: lastSync ?? new Date().toISOString(),
             cache: 'offline',
-            returned: offlineItems.length,
+            returned: filtered.length,
             has_more: false,
           },
         }
@@ -50,17 +80,21 @@ export async function fetchEvents(filters = {}, { signal } = {}) {
 
 export async function fetchEventDetail(eventId, { signal } = {}) {
   try {
-    return await getJson(`/events/${encodeURIComponent(eventId)}`, { signal })
+    const response = await getJson(`/events/${encodeURIComponent(eventId)}`, { signal })
+    const detail = response?.data ?? response
+    if (detail?.id && typeof window !== 'undefined' && window.geotronOffline?.saveOfflineEvent) {
+      window.geotronOffline.saveOfflineEvent(detail).catch(() => {})
+    }
+    return response
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
-      const offlineItems = await window.geotronOffline.getAllOfflineEvents()
-      const hit = offlineItems.find((item) => String(item.id) === String(eventId))
+    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineEventById) {
+      const hit = await window.geotronOffline.getOfflineEventById(eventId)
       if (hit) {
         return {
           data: hit,
           meta: {
             source: 'MAGMA (Penyimpanan Offline)',
-            fetched_at: hit.fetched_at ?? null,
+            fetched_at: hit.fetched_at ?? hit._cachedAt ?? null,
             cache: 'offline',
           },
         }

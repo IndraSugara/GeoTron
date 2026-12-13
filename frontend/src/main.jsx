@@ -17,6 +17,9 @@ const queryClient = new QueryClient({
       retry: false,
       refetchOnWindowFocus: false,
       staleTime: 60_000,
+      // networkMode: 'always' agar queryFn tetap dieksekusi saat offline
+      // sehingga fallback IndexedDB pada events.js & spatial.js dapat berjalan.
+      networkMode: 'always',
     },
   },
 })

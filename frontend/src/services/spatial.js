@@ -58,10 +58,22 @@ export function fetchDistricts(cityId, { signal } = {}) {
   })
 }
 
-export function fetchSpatialReport(eventId, { signal } = {}) {
-  return getJson(`/events/${encodeURIComponent(eventId)}/spatial-report`, {
-    signal,
-  })
+export async function fetchSpatialReport(eventId, { signal } = {}) {
+  try {
+    const res = await getJson(`/events/${encodeURIComponent(eventId)}/spatial-report`, {
+      signal,
+    })
+    if (typeof window !== 'undefined' && window.geotronOffline?.saveOfflineSpatialReport && res) {
+      window.geotronOffline.saveOfflineSpatialReport(eventId, res).catch(() => {})
+    }
+    return res
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialReport) {
+      const cached = await window.geotronOffline.getOfflineSpatialReport(eventId)
+      if (cached) return cached
+    }
+    throw err
+  }
 }
 
 /**
