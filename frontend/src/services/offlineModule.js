@@ -389,6 +389,51 @@ async function rebuildEventsStoreFromAreas() {
   }
 }
 
+async function prefetchAreaDetailsAndReports(events, onProgress) {
+  const MAX_PREFETCH = 12
+  const BATCH_SIZE = 3
+  const targets = events.slice(0, MAX_PREFETCH)
+  const enrichedMap = new Map(events.map((ev) => [String(ev.id), ev]))
+  let spatialReportCount = 0
+
+  for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+    const batch = targets.slice(i, i + BATCH_SIZE)
+    await Promise.allSettled(
+      batch.map(async (ev) => {
+        const id = String(ev.id)
+        // Prefetch detail penuh kejadian
+        try {
+          const detailRes = await getJson(`/events/${encodeURIComponent(id)}`)
+          const detailData = detailRes?.data ?? detailRes
+          if (detailData?.id) {
+            enrichedMap.set(id, { ...ev, ...detailData })
+          }
+        } catch {
+          // Pertahankan item dari daftar bila detail gagal
+        }
+
+        // Prefetch Spatial Report per kejadian agar halaman Spatial Report siap 100% offline
+        try {
+          const reportRes = await getJson(`/events/${encodeURIComponent(id)}/spatial-report`)
+          if (reportRes) {
+            await saveOfflineSpatialReport(id, reportRes)
+            spatialReportCount += 1
+          }
+        } catch {
+          // Beberapa kejadian mungkin tidak memiliki koordinat dalam cakupan MAGMA
+        }
+      }),
+    )
+    const done = Math.min(i + BATCH_SIZE, targets.length)
+    onProgress?.(done, targets.length)
+  }
+
+  return {
+    enrichedEvents: [...enrichedMap.values()],
+    spatialReportCount,
+  }
+}
+
 export async function downloadArea(payload) {
   try {
     const areaRecord = await downloadAreaInternal(payload)
@@ -397,7 +442,7 @@ export async function downloadArea(payload) {
       status: 'success',
       areasUpdated: 1,
       totalEvents: areaRecord.eventCount,
-      message: `Area "${areaRecord.label}" diunduh (${areaRecord.eventCount} kejadian).`,
+      message: `Area "${areaRecord.label}" diunduh (${areaRecord.eventCount} kejadian, ${areaRecord.spatialReportCount ?? 0} spatial report).`,
     })
     notifyChange()
     return areaRecord
@@ -438,13 +483,30 @@ async function downloadAreaInternal(payload) {
     }
   })
 
-  const events = filterForBox(bbox)
+  const rawEvents = filterForBox(bbox)
+
+  let events = rawEvents
+  let spatialReportCount = 0
+  if (rawEvents.length > 0) {
+    progressState = {
+      percent: 68,
+      message: `Menyiapkan detail & spatial report (0/${Math.min(rawEvents.length, 12)})...`,
+    }
+    const prefetched = await prefetchAreaDetailsAndReports(rawEvents, (done, total) => {
+      progressState = {
+        percent: 68 + Math.round((done / Math.max(1, total)) * 18),
+        message: `Menyiapkan detail & spatial report (${done}/${total})...`,
+      }
+    })
+    events = prefetched.enrichedEvents
+    spatialReportCount = prefetched.spatialReportCount
+  }
 
   let centerContext = null
   const centerLat = Number(((south + north) / 2).toFixed(5))
   const centerLng = Number(((west + east) / 2).toFixed(5))
   if (centerLat >= -11.5 && centerLat <= 6.5 && centerLng >= 94.5 && centerLng <= 141.5) {
-    progressState = { percent: 80, message: 'Mengambil konteks wilayah pusat area...' }
+    progressState = { percent: 88, message: 'Mengambil konteks wilayah pusat area...' }
     try {
       const spatialRes = await getJson('/spatial/my-location', {
         params: { lat: centerLat, lng: centerLng },
@@ -458,7 +520,7 @@ async function downloadAreaInternal(payload) {
     }
   }
 
-  progressState = { percent: 92, message: 'Menyimpan paket offline ke IndexedDB...' }
+  progressState = { percent: 94, message: 'Menyimpan paket offline ke IndexedDB...' }
   const downloadedAt = new Date().toISOString()
   const areaRecord = {
     id: makeAreaId(),
@@ -471,6 +533,7 @@ async function downloadAreaInternal(payload) {
     updatedAt: downloadedAt,
     fetchedPages,
     eventCount: events.length,
+    spatialReportCount,
     centerContext,
     events,
     sizeBytes: 0,

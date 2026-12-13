@@ -16,6 +16,7 @@ export default function MapPanel({
   onSelectEvent,
   focusEvent = null,
   comparisonLine = null,
+  highlightArea = null,
   height = '60vh',
   className = '',
   fullscreenButtonClassName = 'top-3 right-3',
@@ -116,6 +117,7 @@ export default function MapPanel({
           onSelectEvent={onSelectEvent}
           focusEvent={focusEvent}
           comparisonLine={comparisonLine}
+          highlightArea={highlightArea}
           onRenderError={() => setCesiumFailed(true)}
         />
       ) : (
@@ -125,6 +127,7 @@ export default function MapPanel({
             selectedEventId={selectedEventId}
             onSelectEvent={onSelectEvent}
             focusEvent={focusEvent}
+            highlightArea={highlightArea}
             mode="3d"
           />
           <div className="pointer-events-none absolute bottom-3 left-3 z-30 rounded-xl border border-amber-400/30 bg-[#070f1b]/85 px-2.5 py-1 text-[10.5px] font-medium text-amber-200 backdrop-blur-xl">

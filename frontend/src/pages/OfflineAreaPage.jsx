@@ -164,6 +164,9 @@ function SavedAreaCard({ area, onRemove, onSync, removing, syncingArea, online }
               {String(name)}
             </p>
             <Badge tone="info">{eventCount} kejadian</Badge>
+            {typeof area?.spatialReportCount === 'number' && area.spatialReportCount > 0 ? (
+              <Badge tone="success">{area.spatialReportCount} spatial report</Badge>
+            ) : null}
             <Badge tone={freshnessTone(freshness.level)}>{freshness.label}</Badge>
             {centerProv ? <Badge tone="neutral">{String(centerProv)}</Badge> : null}
           </div>
@@ -177,7 +180,15 @@ function SavedAreaCard({ area, onRemove, onSync, removing, syncingArea, online }
             </p>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {areaId ? (
+            <Link
+              to={`/map?area=${encodeURIComponent(areaId)}`}
+              className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent transition hover:bg-accent/20"
+            >
+              Buka di Peta
+            </Link>
+          ) : null}
           {events.length > 0 ? (
             <Button
               size="sm"

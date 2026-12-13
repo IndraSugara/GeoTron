@@ -93,6 +93,7 @@ export default function GlobeMap({
   selectedEventId = null,
   onSelectEvent,
   focusEvent = null,
+  highlightArea = null,
   mode = '3d',
   className = '',
 }) {
@@ -374,6 +375,47 @@ export default function GlobeMap({
       ctx.stroke()
     }
 
+    /* kotak batas area offline (bounding box) */
+    if (
+      highlightArea &&
+      [highlightArea.south, highlightArea.north, highlightArea.west, highlightArea.east].every((v) =>
+        Number.isFinite(Number(v)),
+      )
+    ) {
+      const s = Number(highlightArea.south)
+      const n = Number(highlightArea.north)
+      const we = Number(highlightArea.west)
+      const ea = Number(highlightArea.east)
+      const corners = [
+        project(we, n, view, w, h, mode),
+        project(ea, n, view, w, h, mode),
+        project(ea, s, view, w, h, mode),
+        project(we, s, view, w, h, mode),
+      ]
+      if (corners.every(Boolean)) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(corners[0][0], corners[0][1])
+        ctx.lineTo(corners[1][0], corners[1][1])
+        ctx.lineTo(corners[2][0], corners[2][1])
+        ctx.lineTo(corners[3][0], corners[3][1])
+        ctx.closePath()
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)'
+        ctx.fill()
+        ctx.setLineDash([6, 4])
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)'
+        ctx.lineWidth = 1.8
+        ctx.stroke()
+        ctx.setLineDash([])
+        if (highlightArea.label) {
+          ctx.font = '600 10.5px Inter, system-ui, sans-serif'
+          ctx.fillStyle = 'rgba(165, 243, 252, 0.95)'
+          ctx.fillText(String(highlightArea.label), corners[0][0] + 6, corners[0][1] - 6)
+        }
+        ctx.restore()
+      }
+    }
+
     /* marker */
     const markers = []
     for (const event of mappable) {
@@ -457,7 +499,7 @@ export default function GlobeMap({
     })
 
     setReady(true)
-  }, [mappable, mode, selectedEventId])
+  }, [mappable, mode, selectedEventId, highlightArea])
 
   /* --------------------------- animasi --------------------------- */
 
