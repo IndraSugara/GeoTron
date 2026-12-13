@@ -10,7 +10,7 @@
  * - Saat offline : menyajikan aset & fallback navigasi SPA (/index.html) dari cache.
  */
 
-const SHELL_CACHE = 'geotron-shell-v3'
+const SHELL_CACHE = 'geotron-shell-v4'
 const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest']
 
 async function precacheProductionManifest(cache) {
@@ -84,6 +84,7 @@ function shouldHandleRequest(request) {
   if (url.origin !== self.location.origin) return false
   // Jangan intercept endpoint HMR internal Vite saat mode development.
   if (
+    url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/@vite') ||
     url.pathname.startsWith('/@react-refresh') ||
     url.pathname.startsWith('/@fs') ||

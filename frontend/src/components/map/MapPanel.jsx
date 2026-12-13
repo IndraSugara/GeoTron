@@ -23,7 +23,9 @@ export default function MapPanel({
 }) {
   const panelRef = useRef(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [cesiumFailed, setCesiumFailed] = useState(false)
   const online = useOnlineStatus()
+  const showOfflineGlobe = !online || cesiumFailed
 
   const enterFullscreen = useCallback(async () => {
     setIsFullscreen(true)
@@ -107,13 +109,14 @@ export default function MapPanel({
       role="region"
       aria-label="Peta 3D GeoTron"
     >
-      {online ? (
+      {!showOfflineGlobe ? (
         <CesiumMap
           events={events}
           selectedEventId={selectedEventId}
           onSelectEvent={onSelectEvent}
           focusEvent={focusEvent}
           comparisonLine={comparisonLine}
+          onRenderError={() => setCesiumFailed(true)}
         />
       ) : (
         <>
