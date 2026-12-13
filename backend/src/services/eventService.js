@@ -236,18 +236,42 @@ export async function getEvent(eventId) {
   return { data: { ...normalized, source_data: item }, meta: { source: 'MAGMA', fetched_at: result.fetchedAt, cache: result.cache } }
 }
 
+export async function lookupLocationContext(rawLat, rawLng) {
+  if (rawLat === undefined || rawLat === null || rawLat === '' || rawLng === undefined || rawLng === null || rawLng === '') {
+    throw new AppError(400, 'INVALID_QUERY', 'lat and lng query parameters are required.')
+  }
+  const latitude = Number(rawLat)
+  const longitude = Number(rawLng)
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new AppError(400, 'INVALID_QUERY', 'lat and lng query parameters must be valid numbers.')
+  }
+  if (latitude < -11.5 || latitude > 6.5 || longitude < 94.5 || longitude > 141.5) {
+    throw new AppError(422, 'COORDINATES_OUT_OF_RANGE', 'The event coordinates fall outside the MAGMA Indonesia geospatial lookup range.')
+  }
+  if (settings.magmaMode === 'mock') {
+    return { success: true, data: null, meta: { source: 'MAGMA Geospatial API', mode: 'mock', fetched_at: new Date().toISOString() } }
+  }
+  const key = `spatial:${settings.magmaBaseUrl}:${latitude}:${longitude}`
+  const result = await cachedFetch(key, () => fetchPublicMagma('/api/public/geohazard/my-location', { lat: latitude, lng: longitude }), { ttlSeconds: 60 })
+  return { ...result.payload, meta: { source: 'MAGMA Geospatial API', fetched_at: result.fetchedAt, cache: result.cache } }
+}
+
 export async function getSpatialReport(eventId) {
   const detail = await getEvent(eventId)
   const { latitude, longitude } = detail.data
   if (latitude === null || longitude === null) {
     throw new AppError(422, 'COORDINATES_UNAVAILABLE', 'This source record does not provide valid coordinates for a location lookup.')
   }
-  if (latitude < -11.5 || latitude > 6.5 || longitude < 94.5 || longitude > 141.5) {
-    throw new AppError(422, 'COORDINATES_OUT_OF_RANGE', 'The event coordinates fall outside the MAGMA Indonesia geospatial lookup range.')
+  return lookupLocationContext(latitude, longitude)
+}
+
+export async function getAdministrativeArea(areaPath) {
+  if (settings.magmaMode === 'mock') {
+    return { success: true, data: [], meta: { source: 'MAGMA', mode: 'mock', fetched_at: new Date().toISOString() } }
   }
-  const key = `spatial:${settings.magmaBaseUrl}:${latitude}:${longitude}`
-  const result = await cachedFetch(key, () => fetchPublicMagma('/api/public/geohazard/my-location', { lat: latitude, lng: longitude }), { ttlSeconds: 60 })
-  return { ...result.payload, meta: { source: 'MAGMA Geospatial API', fetched_at: result.fetchedAt, cache: result.cache } }
+  const key = `${settings.magmaBaseUrl}${areaPath}`
+  const result = await cachedFetch(key, () => fetchMagma(areaPath), { ttlSeconds: 3600 })
+  return { ...result.payload, meta: { source: 'MAGMA', fetched_at: result.fetchedAt, cache: result.cache } }
 }
 
 export async function getSyncMetadata() {

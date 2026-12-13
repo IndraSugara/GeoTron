@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import AppShell from './components/layout/AppShell.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EventsPage from './pages/EventsPage.jsx'
@@ -6,6 +6,7 @@ import EventDetailPage from './pages/EventDetailPage.jsx'
 import MapExplorerPage from './pages/MapExplorerPage.jsx'
 import OfflineAreaPage from './pages/OfflineAreaPage.jsx'
 import SpatialReportPage from './pages/SpatialReportPage.jsx'
+import WrappedPage from './pages/WrappedPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
 /**
@@ -22,6 +23,8 @@ export default function App() {
         <Route path="map" element={<MapExplorerPage />} />
         <Route path="offline" element={<OfflineAreaPage />} />
         <Route path="spatial" element={<SpatialReportPage />} />
+        <Route path="geofact" element={<WrappedPage />} />
+        <Route path="wrapped" element={<Navigate to="/geofact" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -22,14 +22,52 @@
  * fallback, termasuk source_data pada item backend.
  */
 
-import { getJson } from './apiClient.js'
+import { ApiError, getJson } from './apiClient.js'
 
-export function fetchEvents(filters = {}, { signal } = {}) {
-  return getJson('/events', { params: filters, signal })
+export async function fetchEvents(filters = {}, { signal } = {}) {
+  try {
+    return await getJson('/events', { params: filters, signal })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
+      const offlineItems = await window.geotronOffline.getAllOfflineEvents()
+      if (offlineItems.length > 0) {
+        const lastSync = await window.geotronOffline.getLastSyncTime?.().catch(() => null)
+        return {
+          data: offlineItems,
+          meta: {
+            source: 'MAGMA (Penyimpanan Offline)',
+            fetched_at: lastSync ?? new Date().toISOString(),
+            cache: 'offline',
+            returned: offlineItems.length,
+            has_more: false,
+          },
+        }
+      }
+    }
+    throw err
+  }
 }
 
-export function fetchEventDetail(eventId, { signal } = {}) {
-  return getJson(`/events/${encodeURIComponent(eventId)}`, { signal })
+export async function fetchEventDetail(eventId, { signal } = {}) {
+  try {
+    return await getJson(`/events/${encodeURIComponent(eventId)}`, { signal })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getAllOfflineEvents) {
+      const offlineItems = await window.geotronOffline.getAllOfflineEvents()
+      const hit = offlineItems.find((item) => String(item.id) === String(eventId))
+      if (hit) {
+        return {
+          data: hit,
+          meta: {
+            source: 'MAGMA (Penyimpanan Offline)',
+            fetched_at: hit.fetched_at ?? null,
+            cache: 'offline',
+          },
+        }
+      }
+    }
+    throw err
+  }
 }
 
 /* ------------------------------ Pemetaan ------------------------------ */

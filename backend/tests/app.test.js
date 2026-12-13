@@ -106,6 +106,52 @@ test('admin sync is disabled without an admin token', async () => {
   assert.equal((await response.json()).error.code, 'FORBIDDEN')
 })
 
+test('spatial my-location validates coordinates and proxies public MAGMA geospatial context', async () => {
+  const [missingRes, outOfRangeRes] = await Promise.all([
+    fetch(`${baseUrl}/api/spatial/my-location`),
+    fetch(`${baseUrl}/api/spatial/my-location?lat=20&lng=110`),
+  ])
+  assert.equal(missingRes.status, 400)
+  assert.equal((await missingRes.json()).error.code, 'INVALID_QUERY')
+  assert.equal(outOfRangeRes.status, 422)
+  assert.equal((await outOfRangeRes.json()).error.code, 'COORDINATES_OUT_OF_RANGE')
+
+  const previous = {
+    mode: settings.magmaMode,
+    baseUrl: settings.magmaBaseUrl,
+  }
+  const upstream = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost')
+    if (url.pathname === '/api/public/geohazard/my-location') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      return response.end(JSON.stringify({
+        success: true,
+        data: { provinsi: 'MALUKU UTARA', kab_kota: 'HALMAHERA BARAT', volcano: null },
+      }))
+    }
+    response.writeHead(404, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ message: 'not found' }))
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  settings.magmaMode = 'live'
+  settings.magmaBaseUrl = `http://127.0.0.1:${upstream.address().port}`
+
+  try {
+    const res = await fetch(`${baseUrl}/api/spatial/my-location?lat=1.488&lng=127.63`)
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.success, true)
+    assert.equal(body.data.provinsi, 'MALUKU UTARA')
+    assert.equal(body.meta.source, 'MAGMA Geospatial API')
+  } finally {
+    settings.magmaMode = previous.mode
+    settings.magmaBaseUrl = previous.baseUrl
+    upstream.close()
+    await once(upstream, 'close')
+  }
+})
+
 after(() => {
   settings.magmaMode = process.env.MAGMA_MODE ?? 'live'
 })

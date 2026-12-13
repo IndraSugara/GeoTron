@@ -10,6 +10,8 @@ export const settings = {
   magmaAccessToken: process.env.MAGMA_ACCESS_TOKEN,
   magmaMode: process.env.MAGMA_MODE ?? 'live',
   cacheTtlSeconds: Number.parseInt(process.env.CACHE_TTL_SECONDS ?? '300', 10),
+  wrappedCacheTtlSeconds: Number.parseInt(process.env.WRAPPED_CACHE_TTL_SECONDS ?? '900', 10),
+  wrappedMaxPages: Number.parseInt(process.env.WRAPPED_MAX_PAGES ?? '12', 10),
   requestTimeoutMs: Number.parseInt(process.env.REQUEST_TIMEOUT_MS ?? '10000', 10),
   databasePath: process.env.DATABASE_PATH ?? './data/geotron.sqlite',
   tokenPath: process.env.TOKEN_PATH ?? './data/magma-token.json',

@@ -1,27 +1,17 @@
-/**
- * Tombol dasar GeoTron.
- *
- * Props:
- * - variant: 'primary' | 'secondary' | 'ghost' | 'danger'
- * - size: 'sm' | 'md'
- * - disabled: menonaktifkan tombol.
- * - type: default 'button'; gunakan 'submit' pada form.
- * - onClick, className, children: standar React.
- */
-
 const VARIANTS = {
   primary:
-    'bg-accent text-slate-950 hover:bg-cyan-300 focus-visible:outline-accent',
+    'bg-gradient-to-b from-accent to-cyan-400 text-slate-950 font-semibold shadow-glow-sm hover:shadow-glow-md hover:brightness-105 focus-visible:outline-accent',
   secondary:
-    'bg-surface-overlay text-slate-100 border border-slate-700 hover:border-accent focus-visible:outline-accent',
+    'border border-white/10 bg-white/[0.04] text-slate-200 hover:border-accent/40 hover:text-accent focus-visible:outline-accent',
   ghost:
-    'bg-transparent text-slate-300 hover:bg-slate-800/60 focus-visible:outline-accent',
-  danger: 'bg-rose-600 text-white hover:bg-rose-500 focus-visible:outline-rose-400',
+    'bg-transparent text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 focus-visible:outline-accent',
+  danger:
+    'border border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 hover:text-white focus-visible:outline-rose-400',
 }
 
 const SIZES = {
-  sm: 'px-2.5 py-1.5 text-xs',
-  md: 'px-4 py-2 text-sm',
+  sm: 'h-8 px-3 text-[11.5px]',
+  md: 'h-10 px-4 text-[13px]',
 }
 
 export default function Button({
@@ -38,7 +28,7 @@ export default function Button({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
     >
       {children}
     </button>

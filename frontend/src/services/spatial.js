@@ -21,13 +21,25 @@
  * tidak menambah analisis atau interpretasi sendiri.
  */
 
-import { getJson } from './apiClient.js'
+import { ApiError, getJson } from './apiClient.js'
 
-export function fetchLocationContext(latitude, longitude, { signal } = {}) {
-  return getJson('/spatial/my-location', {
-    params: { lat: latitude, lng: longitude },
-    signal,
-  })
+export async function fetchLocationContext(latitude, longitude, { signal } = {}) {
+  try {
+    const res = await getJson('/spatial/my-location', {
+      params: { lat: latitude, lng: longitude },
+      signal,
+    })
+    if (typeof window !== 'undefined' && window.geotronOffline?.saveOfflineSpatialContext && res) {
+      window.geotronOffline.saveOfflineSpatialContext(latitude, longitude, res).catch(() => {})
+    }
+    return res
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0 && typeof window !== 'undefined' && window.geotronOffline?.getOfflineSpatialContext) {
+      const cached = await window.geotronOffline.getOfflineSpatialContext(latitude, longitude)
+      if (cached) return cached
+    }
+    throw err
+  }
 }
 
 export function fetchProvinces({ signal } = {}) {

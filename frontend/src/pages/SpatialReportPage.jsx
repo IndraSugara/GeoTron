@@ -25,9 +25,7 @@ import Spinner from '../components/ui/Spinner.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import ErrorState from '../components/ui/ErrorState.jsx'
 import useEvents from '../hooks/useEvents.js'
-import useSpatialContext, {
-  useSpatialReport,
-} from '../hooks/useSpatialContext.js'
+import useSpatialContext from '../hooks/useSpatialContext.js'
 import { hasCoordinates } from '../services/events.js'
 import { formatCoordinate } from '../utils/format.js'
 
@@ -55,9 +53,9 @@ function ZoneText({ value }) {
 
 function LocationContextCard({ context, coordinateLabel }) {
   return (
-    <Card>
-      <CardHeader
-        title="Konteks Lokasi Resmi"
+    <Card className="p-4">
+          <CardHeader
+            title="Konteks Lokasi Resmi"
         description={`Zona bahaya dan wilayah administratif pada titik ${coordinateLabel}, sesuai respons MAGMA.`}
       />
       <ZoneRow label="Provinsi">
@@ -174,8 +172,6 @@ export default function SpatialReportPage() {
     refetch: refetchContext,
   } = useSpatialContext(point?.lat, point?.lng)
 
-  const reportQuery = useSpatialReport(selectedEvent ? selectedEvent.id : null)
-
   const coordinateLabel = point
     ? formatCoordinate(point.lat, point.lng)
     : '-'
@@ -220,9 +216,9 @@ export default function SpatialReportPage() {
       <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
         {/* Panel pemilihan titik */}
         <div className="flex flex-col gap-4">
-          <Card>
-            <CardHeader
-              title="Pilih Titik"
+          <Card className="p-4">
+                      <CardHeader
+                        title="Pilih Titik"
               description="Gunakan lokasi kejadian atau koordinat manual."
               actions={
                 selectedEvent ? (
@@ -276,9 +272,9 @@ export default function SpatialReportPage() {
             )}
           </Card>
 
-          <Card>
-            <CardHeader
-              title="Koordinat Manual"
+          <Card className="p-4">
+                      <CardHeader
+                        title="Koordinat Manual"
               description="Rentang cakupan Indonesia dipakai untuk validasi."
             />
             <div className="grid grid-cols-2 gap-3">
@@ -300,7 +296,7 @@ export default function SpatialReportPage() {
               />
             </div>
             {manualProblem ? (
-              <ul className="mt-3 list-inside list-disc rounded-md border border-amber-900/60 bg-amber-950/40 p-3 text-xs text-amber-200">
+              <ul className="mt-3 list-inside list-disc rounded-xl border border-amber-400/25 bg-amber-500/10 p-3 text-[11.5px] text-amber-200">
                 {manualProblem.map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
@@ -346,38 +342,6 @@ export default function SpatialReportPage() {
               coordinateLabel={coordinateLabel}
             />
           )}
-
-          {/* Ringkasan laporan Orang 5 */}
-          {selectedEvent ? (
-            <Card>
-              <CardHeader
-                title="Ringkasan Laporan Kejadian"
-                description="Spatial Context Report dari modul Orang 5 untuk kejadian terpilih."
-                actions={
-                  reportQuery.isError ? (
-                    <Badge tone="warning">Menunggu modul</Badge>
-                  ) : reportQuery.isSuccess ? (
-                    <Badge tone="success">Tersedia</Badge>
-                  ) : null
-                }
-              />
-              {reportQuery.isLoading ? (
-                <p className="flex items-center gap-2 py-2 text-sm text-slate-300">
-                  <Spinner /> Memuat ringkasan...
-                </p>
-              ) : reportQuery.isError ? (
-                <p className="text-xs leading-relaxed text-slate-400">
-                  Endpoint laporan spasial belum tersedia di backend. Kartu ini
-                  akan terisi otomatis setelah modul Orang 5 terhubung; sementara
-                  itu konteks resmi di atas tetap berlaku.
-                </p>
-              ) : (
-                <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap break-words rounded-md bg-slate-950/60 p-3 font-mono text-xs text-slate-300">
-                  {JSON.stringify(reportQuery.data, null, 2)}
-                </pre>
-              )}
-            </Card>
-          ) : null}
         </div>
       </div>
     </Page>

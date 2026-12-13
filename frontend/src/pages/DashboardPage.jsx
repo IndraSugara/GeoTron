@@ -1,117 +1,83 @@
-/**
- * Dashboard GeoTron — berbasis data backend (Orang 1, proxy MAGMA v2).
- *
- * Alur data: useEvents(filters) -> services/events.fetchEvents ->
- * GET {VITE_API_BASE_URL}/events. Semua angka dan daftar di sini
- * diturunkan dari respons nyata; tidak ada data dummy.
- *
- * Label jujur yang dipertahankan:
- * - meta.fetched_at adalah WAKTU BACKEND MENGAMBIL DATA, ditampilkan
- *   dengan label 'Diambil' — bukan klaim waktu pembaruan MAGMA.
- * - cache === 'stale' diberi badge 'cache lama' secara eksplisit,
- *   tidak disebut real-time.
- * - Ringkasan jumlah per jenis hanya menghitung data yang sedang
- *   dimuat pada respons ini, dinyatakan demikian pada kartu.
- * - official_status null tidak menghasilkan badge status buatan.
- */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '../components/layout/Page.jsx'
-import { Card, CardHeader } from '../components/ui/Card.jsx'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
-import Input from '../components/ui/Input.jsx'
-import Spinner from '../components/ui/Spinner.jsx'
-import EmptyState from '../components/ui/EmptyState.jsx'
 import ErrorState from '../components/ui/ErrorState.jsx'
 import MapPanel from '../components/map/MapPanel.jsx'
-import EventListItem from '../components/events/EventListItem.jsx'
+import StatCards from '../components/dashboard/StatCards.jsx'
+import LocationPanel from '../components/dashboard/LocationPanel.jsx'
+import RecentEvents from '../components/dashboard/RecentEvents.jsx'
+import SystemStatus from '../components/dashboard/SystemStatus.jsx'
+import QuickAccess from '../components/dashboard/QuickAccess.jsx'
 import useEvents from '../hooks/useEvents.js'
+import useOnlineStatus from '../hooks/useOnlineStatus.js'
 import { hasCoordinates } from '../services/events.js'
 
-const RECENT_COUNT = 10
+const BUCKET_MS = 2 * 60 * 60 * 1000
+const BUCKET_COUNT = 12
 
-const TYPE_FILTERS = [
-  { value: '', label: 'Semua jenis' },
-  { value: 'eruption', label: 'Letusan Gunung Api' },
-  { value: 'earthquake', label: 'Gempa Bumi' },
-  { value: 'ground_movement', label: 'Gerakan Tanah' },
-]
-
-function StatCard({ label, value, hint }) {
-  return (
-    <Card className="flex flex-col gap-1">
-      <span className="text-xs uppercase tracking-wide text-slate-500">
-        {label}
-      </span>
-      <span className="text-2xl font-semibold text-slate-100">{value}</span>
-      {hint ? <span className="text-xs text-slate-500">{hint}</span> : null}
-    </Card>
-  )
+function buildActivitySeries(events) {
+  const buckets = Array.from({ length: BUCKET_COUNT }, () => ({ count: 0 }))
+  const now = Date.now()
+  for (const event of events) {
+    if (!event.occurredAt) continue
+    const time = new Date(event.occurredAt).getTime()
+    if (Number.isNaN(time)) continue
+    const diff = now - time
+    if (diff < 0 || diff > BUCKET_MS * BUCKET_COUNT) continue
+    const index = BUCKET_COUNT - 1 - Math.floor(diff / BUCKET_MS)
+    if (index >= 0 && index < BUCKET_COUNT) buckets[index].count += 1
+  }
+  return buckets
 }
 
 export default function DashboardPage() {
-  // Kontrol filter; hanya parameter yang benar-benar dipakai yang dikirim
-  // ke backend (event_type, search) sesuai kontrak Orang 1.
-  const [eventType, setEventType] = useState('')
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const { events, meta, isLoading, isError, error, refetch, dataUpdatedAt } = useEvents()
+  const online = useOnlineStatus()
+  const [selectedId, setSelectedId] = useState(null)
+  const [hasInteracted, setHasInteracted] = useState(false)
 
-  // Debounce ringan untuk pencarian agar tidak membebani backend.
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput), 400)
-    return () => window.clearTimeout(timer)
-  }, [searchInput])
-
-  const filters = useMemo(() => {
-    const next = {}
-    if (eventType) next.event_type = eventType
-    if (search) next.search = search
-    return next
-  }, [eventType, search])
-
-  const {
-    events,
-    meta,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useEvents(filters)
-
-  const mappableEvents = useMemo(
-    () => events.filter(hasCoordinates),
-    [events],
-  )
+  const mappableEvents = useMemo(() => events.filter(hasCoordinates), [events])
 
   const counts = useMemo(() => {
-    const byType = { eruption: 0, earthquake: 0, ground_movement: 0, other: 0 }
+    const result = { eruption: 0, earthquake: 0, ground_movement: 0 }
     for (const event of events) {
-      if (event.domain in byType) byType[event.domain] += 1
-      else if (event.domainLabel) byType.other += 1
+      if (event.domain in result) result[event.domain] += 1
     }
-    return byType
+    return result
   }, [events])
+
+  const series = useMemo(() => buildActivitySeries(events), [events])
+
+  // Kejadian terpilih: pilihan pengguna, atau kejadian terbaru sebagai awalan.
+  const selectedEvent = useMemo(() => {
+    if (selectedId) {
+      return mappableEvents.find((event) => String(event.id) === String(selectedId)) ?? null
+    }
+    return mappableEvents[0] ?? null
+  }, [mappableEvents, selectedId])
+
+  // Sinkronkan pilihan dengan data baru tanpa menimpa pilihan pengguna.
+  useEffect(() => {
+    if (selectedId && !mappableEvents.some((event) => String(event.id) === String(selectedId))) {
+      setSelectedId(null)
+    }
+  }, [mappableEvents, selectedId])
+
+  const handleSelect = (event) => {
+    if (!event) return
+    setSelectedId(String(event.id))
+    setHasInteracted(true)
+  }
 
   const staleCache = meta?.cache === 'stale'
 
-  return (
-    <Page
-      title="Dashboard"
-      subtitle="Ringkasan kejadian geologi dari MAGMA Indonesia"
-      lastUpdated={isLoading ? null : (meta?.fetched_at ?? undefined)}
-      lastUpdatedLabel="Diambil"
-    >
-      {isLoading ? (
-        <Card className="flex items-center gap-3 py-8">
-          <Spinner />
-          <span className="text-sm text-slate-300">
-            Memuat data kejadian dari backend...
-          </span>
-        </Card>
-      ) : isError ? (
+  if (isError) {
+    return (
+      <Page>
         <ErrorState
-          title="Data dashboard belum tersedia"
+          title="Tidak dapat memuat data kejadian"
           message={error?.message}
           action={
             <Button size="sm" variant="secondary" onClick={() => refetch()}>
@@ -119,143 +85,77 @@ export default function DashboardPage() {
             </Button>
           }
         />
-      ) : events.length === 0 ? (
-        <EmptyState
-          title="Belum ada data kejadian"
-          description={
-            search || eventType
-              ? 'Tidak ada kejadian yang cocok dengan filter ini. Coba ubah filter atau reset pencarian.'
-              : 'Backend merespons tanpa isi. Dashboard akan terisi otomatis saat backend mengirim data MAGMA.'
-          }
-          action={
-            search || eventType ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setEventType('')
-                  setSearchInput('')
-                  setSearch('')
-                }}
-              >
-                Reset filter
-              </Button>
-            ) : null
-          }
-        />
-      ) : (
-        <div className="grid gap-4">
-          {/* Ringkasan per jenis — hanya dari data yang sedang dimuat */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              label="Kejadian dimuat"
-              value={events.length}
-              hint="Jumlah item pada respons backend yang sedang dimuat."
-            />
-            <StatCard
-              label="Letusan Gunung Api"
-              value={counts.eruption}
-              hint="Berdasarkan data yang sedang dimuat."
-            />
-            <StatCard
-              label="Gempa Bumi"
-              value={counts.earthquake}
-              hint="Berdasarkan data yang sedang dimuat."
-            />
-            <StatCard
-              label="Gerakan Tanah"
-              value={counts.ground_movement}
-              hint="Berdasarkan data yang sedang dimuat."
-            />
-          </div>
+      </Page>
+    )
+  }
 
-          {/* Kejadian terbaru + filter jenis & pencarian */}
-          <Card>
-            <CardHeader
-              title="Kejadian Terbaru"
-              description="Dari respons backend; waktu yang ditampilkan adalah waktu kejadian."
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  {meta?.cache ? (
-                    staleCache ? (
-                      <Badge tone="warning">Cache lama (stale)</Badge>
-                    ) : (
-                      <Badge tone="neutral">Cache: {String(meta.cache)}</Badge>
-                    )
-                  ) : null}
-                  {meta?.has_more ? (
-                    <Badge tone="info">Ada halaman lanjut</Badge>
-                  ) : null}
-                </div>
-              }
-            />
+  return (
+    <Page>
+      <div className="flex flex-col gap-4">
+        <StatCards counts={counts} total={events.length} loading={isLoading} />
 
-            <div className="mb-4 grid gap-3 md:grid-cols-2">
-              <label className="block" htmlFor="dashboard-type">
-                <span className="mb-1 block text-xs font-medium text-slate-400">
-                  Filter jenis kejadian
-                </span>
-                <select
-                  id="dashboard-type"
-                  value={eventType}
-                  onChange={(e) => setEventType(e.target.value)}
-                  className="w-full rounded-md border border-slate-700 bg-surface px-3 py-2 text-sm text-slate-100 focus:border-accent focus:outline-none"
-                >
-                  {TYPE_FILTERS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Input
-                id="dashboard-search"
-                type="search"
-                label="Cari kejadian"
-                placeholder="Judul atau lokasi..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-            </div>
-
-            <ul>
-              {events.slice(0, RECENT_COUNT).map((event) => (
-                <EventListItem key={String(event.id)} event={event} />
-              ))}
-            </ul>
-
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">
-                Menampilkan hingga {Math.min(RECENT_COUNT, events.length)} dari{' '}
-                {events.length} kejadian pada respons ini.
-              </p>
-              <Link
-                to="/events"
-                className="shrink-0 text-xs font-medium text-accent hover:underline"
-              >
-                Lihat semua di Event Explorer
-              </Link>
-            </div>
-          </Card>
-
-          {/* Preview peta */}
-          <Card>
-            <CardHeader
-              title="Preview Peta 3D"
-              description="Slot integrasi modul CesiumJS (Orang 2); kejadian berkoordinat siap dikirim melalui props."
-              actions={
-                <Link
-                  to="/map"
-                  className="text-xs font-medium text-accent hover:underline"
-                >
-                  Buka peta
-                </Link>
-              }
-            />
-            <MapPanel events={mappableEvents} height="40vh" />
-          </Card>
+        {/* Baris meta data */}
+        <div className="-mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+          <span>
+            <span className="font-semibold text-slate-200">{events.length}</span> kejadian dimuat
+          </span>
+          {meta?.cache ? (
+            staleCache ? (
+              <Badge tone="warning">cache lama (stale)</Badge>
+            ) : (
+              <Badge tone="neutral">cache: {String(meta.cache)}</Badge>
+            )
+          ) : null}
+          {meta?.has_more ? <Badge tone="info">ada halaman lanjut</Badge> : null}
+          <span className="ml-auto hidden items-center gap-1.5 sm:flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            Sumber resmi MAGMA Indonesia (PVMBG)
+          </span>
         </div>
-      )}
+
+        {/* Peta utama + panel informasi lokasi */}
+        <MapPanel
+          events={mappableEvents}
+          selectedEventId={selectedEvent ? String(selectedEvent.id) : null}
+          onSelectEvent={handleSelect}
+          focusEvent={hasInteracted ? selectedEvent : null}
+          height="clamp(380px, 54vh, 560px)"
+          fullscreenButtonClassName="top-3 right-3 lg:right-[324px]"
+        >
+          <div className="pointer-events-none absolute inset-y-3 right-3 z-20 hidden w-[300px] lg:block">
+            <div className="pointer-events-auto h-full overflow-y-auto no-scrollbar">
+              <LocationPanel event={selectedEvent} />
+            </div>
+          </div>
+        </MapPanel>
+
+        {/* Panel informasi lokasi untuk layar kecil */}
+        <div className="lg:hidden">
+          <LocationPanel event={selectedEvent} />
+        </div>
+
+        {/* Tiga panel bawah */}
+        <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr_1fr]">
+          <RecentEvents events={events} loading={isLoading} />
+          <SystemStatus
+            online={online}
+            backendOk={!isError}
+            loading={isLoading}
+            lastSync={meta?.fetched_at ?? dataUpdatedAt}
+            series={series}
+          />
+          <QuickAccess />
+        </div>
+
+        <p className="text-center text-[10.5px] text-slate-600">
+          Data kejadian berasal dari MAGMA Indonesia. Waktu yang ditampilkan adalah waktu
+          kejadian dari sumber, bukan waktu pengambilan data.
+          {' · '}
+          <Link to="/events" className="text-accent/80 hover:text-accent hover:underline">
+            Lihat seluruh kejadian
+          </Link>
+        </p>
+      </div>
     </Page>
   )
 }

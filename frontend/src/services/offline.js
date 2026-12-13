@@ -1,25 +1,24 @@
 /**
- * Jembatan UI ke modul offline-first (Orang 4).
- *
- * Orang 4 akan mengekspos API modul offline (Service Worker,
- * IndexedDB, download area, sinkronisasi). Sampai kontraknya final,
- * modul dianggap belum tersedia dan setiap fungsi di bawah melempar
- * OfflineModuleUnavailable sehingga UI dapat menampilkan status
- * 'modul belum terhubung' secara jujur, tanpa data palsu.
+ * Jembatan UI ke modul offline-first GeoTron (Service Worker + IndexedDB).
  */
+import {
+  getOfflineStatus as getStatusInternal,
+  initOfflineModule,
+  subscribeOfflineChanges as subscribeInternal,
+  syncSavedAreas as syncInternal,
+} from './offlineModule.js'
 
 export class OfflineModuleUnavailable extends Error {
   constructor() {
-    super(
-      'Modul offline (Orang 4) belum terhubung ke aplikasi. UI akan aktif penuh setelah modul tersebut tersedia.',
-    )
+    super('Modul offline belum tersedia pada browser ini.')
     this.name = 'OfflineModuleUnavailable'
   }
 }
 
 export function isOfflineModuleAvailable() {
-  // Kontrak kandidat: window.geotronOffline disediakan modul Orang 4.
-  return typeof window !== 'undefined' && Boolean(window.geotronOffline)
+  if (typeof window === 'undefined') return false
+  initOfflineModule()
+  return Boolean(window.geotronOffline)
 }
 
 export async function listSavedAreas() {
@@ -40,4 +39,18 @@ export async function removeSavedArea(areaId) {
 export async function getLastSyncTime() {
   if (!isOfflineModuleAvailable()) throw new OfflineModuleUnavailable()
   return window.geotronOffline.getLastSyncTime()
+}
+
+export async function syncSavedAreas(options) {
+  if (!isOfflineModuleAvailable()) throw new OfflineModuleUnavailable()
+  return syncInternal(options)
+}
+
+export async function getOfflineStatus() {
+  if (!isOfflineModuleAvailable()) throw new OfflineModuleUnavailable()
+  return getStatusInternal()
+}
+
+export function subscribeOfflineChanges(listener) {
+  return subscribeInternal(listener)
 }

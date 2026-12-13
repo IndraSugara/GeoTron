@@ -36,12 +36,16 @@ export function formatCoordinate(latitude, longitude) {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 }
 
-/** Waktu relatif sederhana untuk penanda 'diperbarui x menit lalu'. */
-export function formatRelativeTime(value) {
+/**
+ * Waktu relatif sederhana untuk penanda 'diambil x menit lalu'.
+ * `reference` dapat diisi timestamp render terakhir agar teks ikut
+ * diperbarui saat komponen melakukan re-render berkala.
+ */
+export function formatRelativeTime(value, reference = Date.now()) {
   if (!value) return null
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null
-  const diffMs = Date.now() - date.getTime()
+  const diffMs = reference - date.getTime()
   const minutes = Math.round(diffMs / 60000)
   if (minutes < 1) return 'baru saja'
   if (minutes < 60) return `${minutes} menit lalu`

@@ -1,78 +1,168 @@
 /**
- * Wrapper peta 3D GeoTron — titik integrasi dengan modul CesiumJS (Orang 2).
+ * MapPanel — bingkai peta GeoTron.
  *
- * KONTRAK KOMPONEN (disepakati untuk Orang 2):
- * - events:            array kejadian {id, latitude, longitude, ...} untuk marker.
- * - selectedEventId:   id kejadian yang sedang dipilih; peta menyorot marker.
- * - onSelectEvent:     callback(event) ketika pengguna memilih marker di peta.
- * - focusEvent:         event yang kameranya harus dituju (flyTo). Setelah kamera
- *                       selesai, pemanggil mengganti nilai ini menjadi null.
- * - height:            tinggi panel, default tinggi layar konten.
- *
- * Selama modul Orang 2 belum tersedia, komponen ini merender placeholder
- * yang jujur (bukan peta palsu). Orang 2 cukup mengganti isi render dengan
- * instance CesiumJS dan menghubungkan props di atas.
+ * Pakai CesiumMap (globe terrain Cesium Ion) sebagai renderer utama.
+ * Mendukung mode layar penuh (Fullscreen API dengan fallback viewport penuh)
+ * lewat tombol di sudut peta serta tombol Escape untuk keluar.
  */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import CesiumMap from './CesiumMap.jsx'
 
 export default function MapPanel({
   events = [],
   selectedEventId = null,
   onSelectEvent,
   focusEvent = null,
+  comparisonLine = null,
   height = '60vh',
   className = '',
+  fullscreenButtonClassName = 'top-3 right-3',
+  children,
 }) {
+  const panelRef = useRef(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+
+  const enterFullscreen = useCallback(async () => {
+    setIsFullscreen(true)
+    const el = panelRef.current
+    if (el?.requestFullscreen && document.fullscreenElement !== el) {
+      try {
+        await el.requestFullscreen()
+      } catch {
+        // Fallback ke mode layar penuh CSS (fixed inset-0) jika ditolak browser.
+      }
+    }
+  }, [])
+
+  const exitFullscreen = useCallback(async () => {
+    setIsFullscreen(false)
+    if (document.fullscreenElement === panelRef.current && document.exitFullscreen) {
+      try {
+        await document.exitFullscreen()
+      } catch {
+        // Abaikan jika browser sudah keluar dari fullscreen.
+      }
+    }
+  }, [])
+
+  const toggleFullscreen = useCallback(() => {
+    if (isFullscreen) {
+      exitFullscreen()
+    } else {
+      enterFullscreen()
+    }
+  }, [isFullscreen, enterFullscreen, exitFullscreen])
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const el = panelRef.current
+      if (!el) return
+      setIsFullscreen(document.fullscreenElement === el)
+    }
+
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }, [])
+
+  useEffect(() => {
+    if (!isFullscreen) return undefined
+
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        exitFullscreen()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isFullscreen, exitFullscreen])
+
+  useEffect(() => {
+    const el = panelRef.current
+    return () => {
+      if (el && document.fullscreenElement === el && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {})
+      }
+    }
+  }, [])
+
   return (
     <div
-      className={`panel relative flex items-center justify-center overflow-hidden ${className}`}
-      style={{ height }}
+      ref={panelRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[60] overflow-hidden bg-surface-deep'
+          : `relative overflow-hidden rounded-card border border-surface-border ${className}`
+      }
+      style={isFullscreen ? undefined : { height }}
       role="region"
-      aria-label="Panel peta 3D"
+      aria-label="Peta 3D GeoTron"
     >
-      <div className="max-w-sm p-6 text-center">
-        <svg
-          className="mx-auto h-10 w-10 text-slate-600"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 21a9 9 0 0 0 9-9c0-1.5-.5-2.5-1.5-3.5-1 1-2 1.5-3 1.5s-2-.5-3-1.5-2-1.5-3-1.5-2 .5-3 1.5c-1-1-1.5-2-1.5-3.5C1.5 8.5 3 21 12 21Z"
-          />
-        </svg>
-        <p className="mt-3 text-sm font-medium text-slate-200">
-          Panel Peta 3D (CesiumJS)
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-slate-400">
-          Panel ini adalah slot integrasi modul peta 3D dari Orang 2. Peta akan
-          tampil di sini setelah modul tersebut terhubung; saat ini belum ada
-          data peta yang ditampilkan.
-        </p>
-        {events.length > 0 ? (
-          <p className="mt-3 text-xs text-slate-500">
-            {events.length} kejadian siap dikirim ke modul peta melalui props.
-          </p>
-        ) : null}
-        {selectedEventId ? (
-          <p className="mt-1 text-xs text-slate-500">
-            Kejadian terpilih: {selectedEventId}
-          </p>
-        ) : null}
-        {focusEvent ? (
-          <p className="mt-1 text-xs text-slate-500">
-            Permintaan arahkan kamera menunggu modul peta aktif.
-          </p>
-        ) : null}
-        {onSelectEvent ? (
-          <p className="mt-1 text-xs text-slate-500">
-            Callback pemilihan marker aktif dan akan diteruskan ke modul peta.
-          </p>
-        ) : null}
-      </div>
+      <CesiumMap
+        events={events}
+        selectedEventId={selectedEventId}
+        onSelectEvent={onSelectEvent}
+        focusEvent={focusEvent}
+        comparisonLine={comparisonLine}
+      />
+
+      <button
+        type="button"
+        onClick={toggleFullscreen}
+        aria-pressed={isFullscreen}
+        aria-label={
+          isFullscreen
+            ? 'Keluar dari tampilan layar penuh'
+            : 'Tampilkan peta dalam layar penuh'
+        }
+        title={isFullscreen ? 'Keluar layar penuh (Esc)' : 'Layar penuh'}
+        className={`absolute z-30 flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#070f1b]/85 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 shadow-panel backdrop-blur-xl transition hover:border-accent/50 hover:text-accent ${fullscreenButtonClassName}`}
+      >
+        {isFullscreen ? (
+          <svg
+            viewBox="0 0 24 24"
+            className="h-3.5 w-3.5 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25"
+            />
+          </svg>
+        ) : (
+          <svg
+            viewBox="0 0 24 24"
+            className="h-3.5 w-3.5 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
+            />
+          </svg>
+        )}
+        <span>{isFullscreen ? 'Keluar penuh' : 'Layar penuh'}</span>
+      </button>
+
+      {children ? (
+        <div className="pointer-events-none absolute inset-0 z-10">
+          {children}
+        </div>
+      ) : null}
     </div>
   )
 }

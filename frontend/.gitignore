@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment (berisi alamat backend; tidak untuk dibagikan lewat git)
+.env
+.env.*
+!.env.example

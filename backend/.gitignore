@@ -1,0 +1,8 @@
+# Environment & data lokal backend (berisi kredensial MAGMA)
+.env
+.env.*
+!.env.example
+data/
+node_modules/
+logs/
+*.log

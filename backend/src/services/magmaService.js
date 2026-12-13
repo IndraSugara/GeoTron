@@ -5,6 +5,39 @@ import { AppError } from '../utils/errors.js'
 
 let tokenState
 let pendingTokenRequest
+const recentRequestTimestamps = []
+const MAX_REQUESTS_PER_MINUTE = 55
+const RATE_WINDOW_MS = 60_000
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitForRateLimitSlot() {
+  while (true) {
+    const now = Date.now()
+    while (recentRequestTimestamps.length > 0 && now - recentRequestTimestamps[0] >= RATE_WINDOW_MS) {
+      recentRequestTimestamps.shift()
+    }
+    if (recentRequestTimestamps.length < MAX_REQUESTS_PER_MINUTE) {
+      recentRequestTimestamps.push(now)
+      return
+    }
+    const waitMs = Math.max(50, RATE_WINDOW_MS - (now - recentRequestTimestamps[0]) + 25)
+    await sleep(Math.min(waitMs, 2000))
+  }
+}
+
+function parseRetryAfterSeconds(headerValue) {
+  if (!headerValue) return null
+  const asNumber = Number(headerValue)
+  if (Number.isFinite(asNumber) && asNumber >= 0) return asNumber
+  const parsedDate = Date.parse(headerValue)
+  if (Number.isFinite(parsedDate)) {
+    return Math.max(0, Math.ceil((parsedDate - Date.now()) / 1000))
+  }
+  return null
+}
 
 function missingCredentials() {
   if (settings.magmaAccessToken) return false
@@ -36,7 +69,8 @@ function tokenExpired(value) {
   return Number.isFinite(expiryDate) && Date.now() >= expiryDate + 24 * 60 * 60 * 1000
 }
 
-async function requestJson(url, options = {}) {
+async function requestJson(url, options = {}, { attempt = 0 } = {}) {
+  await waitForRateLimitSlot()
   let response
   try {
     response = await fetch(url, {
@@ -59,11 +93,22 @@ async function requestJson(url, options = {}) {
     throw new AppError(502, 'MAGMA_INVALID_RESPONSE', 'MAGMA returned a non-JSON response.')
   }
   if (!response.ok) {
-    const retryAfter = response.headers.get('retry-after')
-    throw new AppError(502, 'MAGMA_HTTP_ERROR', 'MAGMA rejected the request.', {
-      upstreamStatus: response.status,
-      ...(retryAfter ? { retryAfterSeconds: Number(retryAfter) || retryAfter } : {}),
-    })
+    const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('retry-after'))
+    if (response.status === 429 && attempt < 1 && retryAfterSeconds !== null && retryAfterSeconds <= 5) {
+      await sleep(Math.max(200, retryAfterSeconds * 1000))
+      return requestJson(url, options, { attempt: attempt + 1 })
+    }
+    throw new AppError(
+      response.status === 429 ? 429 : 502,
+      response.status === 429 ? 'MAGMA_RATE_LIMITED' : 'MAGMA_HTTP_ERROR',
+      response.status === 429
+        ? 'MAGMA rate limit reached. Respecting Retry-After cooldown.'
+        : 'MAGMA rejected the request.',
+      {
+        upstreamStatus: response.status,
+        ...(retryAfterSeconds !== null ? { retryAfterSeconds } : {}),
+      },
+    )
   }
   return payload
 }

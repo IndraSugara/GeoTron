@@ -1,42 +1,40 @@
 /**
- * 3D Map Explorer (Tahap 5, sisi UI).
+ * 3D Map Explorer.
  *
- * Kontrak integrasi dengan modul CesiumJS (Orang 2) lewat MapPanel:
- * - events:            daftar kejadian berkoordinat untuk marker.
- * - selectedEventId:    marker yang sedang dipilih (disorot).
- * - focusEvent:         event yang kameranya harus dituju (flyTo).
- * - onSelectEvent:      dipanggil saat marker dipilih dari peta; di sisi
- *                       UI kita sinkronkan ke query param ?event= agar
- *                       status peta dapat dibagikan lewat URL.
- *
- * Modul Orang 2 belum terhubung, jadi MapPanel masih menampilkan slot
- * integrasi; interaksi pemilihan di bawah sudah berfungsi nyata.
+ * Peta interaktif penuh dengan dua panel overlay: daftar kejadian di kiri dan
+ * kartu "Informasi Lokasi" di kanan. Pilihan marker disinkronkan ke query
+ * param ?event= agar status peta dapat dibagikan lewat URL.
  */
-import { Link, useSearchParams } from 'react-router-dom'
+import { useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Page from '../components/layout/Page.jsx'
 import MapPanel from '../components/map/MapPanel.jsx'
-import { Card, CardHeader } from '../components/ui/Card.jsx'
+import LocationPanel from '../components/dashboard/LocationPanel.jsx'
 import Button from '../components/ui/Button.jsx'
 import Spinner from '../components/ui/Spinner.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import ErrorState from '../components/ui/ErrorState.jsx'
 import useEvents from '../hooks/useEvents.js'
 import { hasCoordinates } from '../services/events.js'
-import { formatDateTime, formatCoordinate } from '../utils/format.js'
+import { formatDateTime } from '../utils/format.js'
+
+const DOMAIN_DOT = {
+  eruption: 'bg-rose-400',
+  earthquake: 'bg-amber-400',
+  ground_movement: 'bg-emerald-400',
+}
 
 export default function MapExplorerPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { events, isLoading, isError, error, refetch, dataUpdatedAt } =
-    useEvents()
+  const { events, isLoading, isError, error, refetch, dataUpdatedAt } = useEvents()
 
   const selectedId = searchParams.get('event')
-  const mappableEvents = events.filter(hasCoordinates)
+  const mappableEvents = useMemo(() => events.filter(hasCoordinates), [events])
   const selectedEvent =
-    (selectedId && events.find((event) => String(event.id) === selectedId)) ||
-    null
+    (selectedId && mappableEvents.find((event) => String(event.id) === selectedId)) || null
 
-  // Kejadian yang dipilih dari panel peta juga disinkronkan ke URL.
   const handleSelectEvent = (event) => {
+    if (!event) return
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -47,21 +45,9 @@ export default function MapExplorerPage() {
     )
   }
 
-  return (
-    <Page
-      title="Peta 3D"
-      subtitle="Eksplorasi lokasi kejadian pada peta Indonesia"
-      lastUpdated={isLoading ? null : dataUpdatedAt}
-      lastUpdatedLabel="Diambil"
-    >
-      {isLoading ? (
-        <Card className="flex items-center gap-3 py-8">
-          <Spinner />
-          <span className="text-sm text-slate-300">
-            Memuat data kejadian dari backend...
-          </span>
-        </Card>
-      ) : isError ? (
+  if (isError) {
+    return (
+      <Page title="Peta 3D" subtitle="Eksplorasi lokasi kejadian pada peta Indonesia">
         <ErrorState
           title="Data peta belum tersedia"
           message={error?.message}
@@ -71,103 +57,127 @@ export default function MapExplorerPage() {
             </Button>
           }
         />
+      </Page>
+    )
+  }
+
+  return (
+    <Page
+      title="Peta 3D"
+      subtitle="Eksplorasi lokasi kejadian pada peta Indonesia"
+      lastUpdated={isLoading ? null : dataUpdatedAt}
+      lastUpdatedLabel="Diambil"
+      actions={
+        isLoading ? (
+          <span className="flex items-center gap-2 text-[10.5px] text-slate-400">
+            <Spinner className="h-3 w-3" /> memuat
+          </span>
+        ) : (
+          <span className="hidden items-center gap-1.5 rounded-pill border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 text-[10.5px] text-slate-400 sm:flex">
+            <span className="font-semibold text-slate-200">{mappableEvents.length}</span> titik
+          </span>
+        )
+      }
+    >
+      {mappableEvents.length === 0 && !isLoading ? (
+        <EmptyState
+          title="Belum ada kejadian berkoordinat"
+          description="Marker peta memerlukan data koordinat dari backend."
+        />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-          <div className="order-2 lg:order-1">
-            <MapPanel
-              events={mappableEvents}
-              selectedEventId={selectedId}
-              focusEvent={selectedEvent}
-              onSelectEvent={handleSelectEvent}
-              height="70vh"
-            />
-          </div>
-
-          <div className="order-1 flex flex-col gap-4 lg:order-2">
-            {/* Panel konteks kejadian terpilih */}
-            <Card>
-              <CardHeader
-                title="Kejadian Terpilih"
-                description={
-                  selectedEvent
-                    ? 'Kamera akan menuju lokasi ini saat modul peta aktif.'
-                    : 'Pilih kejadian dari daftar di bawah.'
-                }
-              />
-              {selectedEvent ? (
-                <div className="flex flex-col gap-3">
-                  <p className="text-sm font-medium text-slate-100">
-                    {selectedEvent.title ?? `Kejadian ${selectedEvent.id}`}
-                  </p>
-                  <dl className="text-xs text-slate-400">
-                    <div>
-                      Waktu:{' '}
-                      <span className="text-slate-200">
-                        {formatDateTime(selectedEvent.occurredAt)}
-                      </span>
-                    </div>
-                    <div>
-                      Koordinat:{' '}
-                      <span className="font-mono text-slate-200">
-                        {hasCoordinates(selectedEvent)
-                          ? formatCoordinate(
-                              selectedEvent.latitude,
-                              selectedEvent.longitude,
-                            )
-                          : '-'}
-                      </span>
-                    </div>
-                  </dl>
-                  <Link
-                    to={`/events/${encodeURIComponent(selectedEvent.id)}`}
-                    className="text-xs font-medium text-accent hover:underline"
-                  >
-                    Buka detail kejadian
-                  </Link>
+        <div className="flex flex-col gap-4">
+          <MapPanel
+            events={mappableEvents}
+            selectedEventId={selectedId}
+            onSelectEvent={handleSelectEvent}
+            focusEvent={selectedEvent}
+            height="min(calc(100vh - 230px), 760px)"
+            fullscreenButtonClassName="top-3 right-3 lg:right-[314px]"
+          >
+            {/* Daftar kejadian di peta */}
+            <div className="pointer-events-none absolute inset-y-3 left-3 z-20 hidden w-[250px] xl:block">
+              <div className="glass pointer-events-auto flex h-full flex-col overflow-hidden">
+                <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-2">
+                  <p className="text-[11px] font-semibold text-slate-200">Kejadian di peta</p>
+                  <span className="text-[10px] text-slate-500">{mappableEvents.length}</span>
                 </div>
-              ) : (
-                <p className="text-xs text-slate-500">
-                  Belum ada kejadian yang dipilih.
-                </p>
-              )}
-            </Card>
-
-            {/* Panel pemilihan kejadian */}
-            <Card>
-              <CardHeader
-                title="Pilih Kejadian"
-                description={`${mappableEvents.length} kejadian berkoordinat siap dikirim ke modul peta.`}
-              />
-              {mappableEvents.length === 0 ? (
-                <EmptyState
-                  title="Belum ada kejadian berkoordinat"
-                  description="Marker peta memerlukan data koordinat dari backend."
-                />
-              ) : (
-                <ul className="max-h-[40vh] overflow-y-auto">
-                  {mappableEvents.map((event) => (
-                    <li key={String(event.id)}>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectEvent(event)}
-                        className={`w-full rounded-md border px-3 py-2 text-left text-xs transition-colors ${
-                          String(event.id) === selectedId
-                            ? 'border-accent bg-accent/10 text-slate-100'
-                            : 'border-transparent text-slate-300 hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <span className="block truncate font-medium">
-                          {event.title ?? `Kejadian ${event.id}`}
-                        </span>
-                        <span className="block text-slate-500">
-                          {formatDateTime(event.occurredAt)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                <ul className="flex-1 space-y-0.5 overflow-y-auto p-1.5">
+                  {mappableEvents.map((event) => {
+                    const active = String(event.id) === selectedId
+                    return (
+                      <li key={String(event.id)}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectEvent(event)}
+                          className={`w-full rounded-lg px-2 py-1.5 text-left transition ${
+                            active
+                              ? 'bg-accent/12 text-accent'
+                              : 'text-slate-300 hover:bg-white/[0.05] hover:text-slate-100'
+                          }`}
+                        >
+                          <span className="flex items-start gap-1.5">
+                            <span
+                              className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                DOMAIN_DOT[event.domain] ?? 'bg-slate-400'
+                              }`}
+                            />
+                            <span className="min-w-0">
+                              <span className="block truncate text-[11px] font-medium">
+                                {event.title ?? `Kejadian ${event.id}`}
+                              </span>
+                              <span className="block truncate text-[9.5px] text-slate-500">
+                                {formatDateTime(event.occurredAt)}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
-              )}
-            </Card>
+              </div>
+            </div>
+
+            {/* Panel informasi lokasi */}
+            <div className="pointer-events-none absolute inset-y-3 right-3 z-20 hidden w-[290px] lg:block">
+              <div className="pointer-events-auto h-full overflow-y-auto no-scrollbar">
+                <LocationPanel event={selectedEvent} />
+              </div>
+            </div>
+          </MapPanel>
+
+          {/* Tampilan layar kecil */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="lg:hidden">
+              <LocationPanel event={selectedEvent} />
+            </div>
+            <div className="panel p-3 xl:hidden">
+              <p className="mb-2 text-[11px] font-semibold text-slate-200">
+                Kejadian di peta ({mappableEvents.length})
+              </p>
+              <ul className="max-h-64 space-y-0.5 overflow-y-auto">
+                {mappableEvents.map((event) => (
+                  <li key={String(event.id)}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectEvent(event)}
+                      className={`w-full rounded-lg px-2 py-1.5 text-left text-[11px] transition ${
+                        String(event.id) === selectedId
+                          ? 'bg-accent/12 text-accent'
+                          : 'text-slate-300 hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="block truncate font-medium">
+                        {event.title ?? `Kejadian ${event.id}`}
+                      </span>
+                      <span className="block truncate text-[9.5px] text-slate-500">
+                        {formatDateTime(event.occurredAt)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       )}
